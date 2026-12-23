@@ -1,0 +1,21 @@
+obj/
+dist/
+.vs/
+.idea/
+.vscode/
+*.user
+*.suo
+*.log
+*.keys
+*.pfx
+*.pdb
+*.exe
+*.zip
+hotkey.txt
+clipboard-hotkey.txt
+Thumbs.db
+Desktop.ini
+
+# Local design notes
+/DESIGN.md
+/PRODUCT.md
