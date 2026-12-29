@@ -1,5 +1,7 @@
 # 轻截 · LumiSnap
 
+**[macOS 原生版 0.3.1 · 源码与构建说明](macOS/README.md)** 支持在选区原位标注、滚动截图、置顶贴图和本机 OCR。需要 macOS 14 或更新版本、Xcode 和 Apple Development 证书。下文介绍 Windows 版。
+
 一款免安装的 Windows 截图工具。一个 **108 KiB** 的 EXE，支持长截图、直接编辑标注、马赛克、置顶贴图和本机 OCR。
 
 **[下载 Windows x64 版](https://github.com/1997zql/LumiSnap/releases/latest)** · [反馈问题或建议](https://github.com/1997zql/LumiSnap/issues/new/choose) · [参与开发](CONTRIBUTING.md) · [English](README.en.md)

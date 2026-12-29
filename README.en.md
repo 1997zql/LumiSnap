@@ -1,5 +1,7 @@
 # LumiSnap · 轻截
 
+**[Native macOS 0.3.1 source and build instructions (Chinese)](macOS/README.md)** require macOS 14+, Xcode and an Apple Development identity. The Mac app supports in-place annotations, scrolling capture, pinning and local OCR. The guide below covers Windows.
+
 A portable screenshot tool for Windows 10 and 11 x64. One **108 KiB** executable handles scrolling capture, editable annotations, pixelation, pinned screenshots and offline OCR. The interface is in Simplified Chinese.
 
 **[Download for Windows x64](https://github.com/1997zql/LumiSnap/releases/latest)** · [Report a problem or suggest a feature](https://github.com/1997zql/LumiSnap/issues/new/choose) · [简体中文](README.md)
