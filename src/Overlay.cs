@@ -103,7 +103,7 @@ namespace LumiSnap
                 if (drag==Drag.Idle) Banner(g,"单击选窗口    ·    拖动框选    ·    Ctrl + A 全屏    ·    Esc 取消");
                 return;
             }
-            Scene.DrawMarks(g);
+            Scene.DrawMarks(g,desktop);
             PaintSelection(g);
             if (!hideTools || drag!=Drag.Idle)
             {
@@ -111,7 +111,7 @@ namespace LumiSnap
                     g.DrawRectangle(border,area.Left-1,area.Top-1,area.Width+1,area.Height+1);
                 if (drag!=Drag.Mark && !busy)
                 {
-                    if (drag!=Drag.Idle || Shelf.Active==Tool.Move) DrawHandles(g,area);
+                    if (selected<0 && (drag!=Drag.Idle || Shelf.Active==Tool.Move)) DrawHandles(g,area);
                     if (drag!=Drag.Idle || area.Top>=D(32)) SizeNote(g,area);
                 }
             }
@@ -166,10 +166,22 @@ namespace LumiSnap
             return hit;
         }
 
+        private bool BypassMarks { get {return Shelf.Active!=Tool.Edit && (ModifierKeys&Keys.Shift)!=0;} }
+
         private Cursor CursorAt(Point p)
         {
             if (busy) return Cursors.WaitCursor;
             if (ShowTools && Shelf.Contains(p)) return Cursors.Hand;
+            if(Document && !viewport.Contains(p))return Cursors.Default;
+            Point source=SourcePoint(p);
+            Edge handle;
+            int hit=MarkAt(source,BypassMarks,out handle);
+            if(handle!=Edge.None)
+            {
+                if(handle==Edge.Left || handle==Edge.Right)return Cursors.Cross;
+                return handle==(Edge.Top|Edge.Left) || handle==(Edge.Bottom|Edge.Right)
+                    ? Cursors.SizeNWSE:Cursors.SizeNESW;
+            }
             switch(HitEdge(p))
             {
                 case Edge.Top: case Edge.Bottom: return Cursors.SizeNS;
@@ -177,9 +189,10 @@ namespace LumiSnap
                 case Edge.Top|Edge.Left: case Edge.Bottom|Edge.Right: return Cursors.SizeNWSE;
                 case Edge.Top|Edge.Right: case Edge.Bottom|Edge.Left: return Cursors.SizeNESW;
             }
-            if (Scene.Area.Contains(SourcePoint(p)))
+            if (Scene.Area.Contains(source))
             {
-                if(Shelf.Active==Tool.Edit) return Scene.Hit(SourcePoint(p),D(4))>=0 ? Cursors.SizeAll : Cursors.Default;
+                if(hit>=0)return Cursors.SizeAll;
+                if(Shelf.Active==Tool.Edit) return Cursors.Default;
                 if (Shelf.Active==Tool.Move) return Cursors.SizeAll;
                 if (Shelf.Active==Tool.Type) return Cursors.IBeam;
             }
@@ -207,11 +220,22 @@ namespace LumiSnap
                 return;
             }
             Shelf.Expanded=false;
-            if (hadEditor) { Invalidate(); return; }
             if(Document && !viewport.Contains(mouse)) return;
             Point source=SourcePoint(mouse);
             edge=HitEdge(mouse);
             previous=Scene.Area;
+            pendingBox=-1;
+            bool bypass=BypassMarks;
+            int hit=MarkAt(source,bypass,out grip);
+            if(hit>=0 && (edge==Edge.None || grip!=Edge.None))
+            {
+                if(!StartEdit(hit,e.Clicks))return;
+                Capture=true;
+                return;
+            }
+            Deselect();
+            Invalidate();
+            if(hadEditor)return;
             if(Document && Shelf.Active==Tool.Move)
             {
                 panStart=new Point(horizontal.Value,vertical.Value);
@@ -221,28 +245,26 @@ namespace LumiSnap
             else if (!Scene.Area.Contains(source))
             {
                 if(Document) return;
-                selected=-1;
                 drag=Drag.Select;
                 Scene.Area=Rectangle.Empty;
                 display=MonitorAt(mouse);
             }
-            else if (Shelf.Active==Tool.Edit)
-            {
-                if(!StartEdit(source,e.Clicks)) return;
-            }
+            else if (Shelf.Active==Tool.Edit) return;
             else if (Shelf.Active==Tool.Move)
             {
                 if (e.Clicks>=2) { Run(Tool.Copy); return; }
                 drag=Drag.Move;
             }
-            else if (Shelf.Active==Tool.Type) { BeginText(source); Invalidate(); return; }
+            else if (Shelf.Active==Tool.Type) { BeginText(source); return; }
             else
             {
+                // A click inside a hollow box selects it. A drag can still
+                // start a nested box or a stroke on the unpainted interior.
+                if(!bypass && Shelf.Active!=Tool.Number)pendingBox=Scene.BoxAt(source);
                 Scene.Draft=NewMark(source);
                 drag=Drag.Mark;
             }
             Capture=true;
-            Invalidate();
         }
 
         private Mark NewMark(Point p)
@@ -250,6 +272,7 @@ namespace LumiSnap
             var m=new Mark { Kind=Shelf.Active,Start=p,Stroke=Shelf.Stroke,
                 Color=Shelf.ColorValue,FontSize=Shelf.TextSize };
             if (m.Kind==Tool.Number) m.Serial=Scene.NextNumber;
+            if (m.Kind==Tool.Mosaic) m.MosaicLevel=Shelf.MosaicLevel;
             m.Extend(MarkPoint(m,p));
             return m;
         }
@@ -326,10 +349,18 @@ namespace LumiSnap
             {
                 mouse=e.Location;
                 UpdateDrag(mouse);
-                if (drag==Drag.Mark) Scene.Commit();
+                if (drag==Drag.Mark)
+                {
+                    if(pendingBox>=0 && Math.Abs(mouse.X-anchor.X)<D(3) && Math.Abs(mouse.Y-anchor.Y)<D(3))
+                    {
+                        Scene.Draft=null;
+                        SelectMark(pendingBox);
+                    }
+                    else Scene.Commit();
+                }
                 if (drag==Drag.Edit)
                 {
-                    if(mouse!=anchor) Scene.Commit();
+                    if(Scene.Draft!=Scene.At(selected)) Scene.Commit();
                     else {Scene.Replacing=-1;Scene.Draft=null;}
                 }
                 if(drag==Drag.Select && previous.IsEmpty &&

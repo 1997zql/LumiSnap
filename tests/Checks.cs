@@ -33,6 +33,12 @@ namespace LumiSnap
                 Application.SetCompatibleTextRenderingDefault(false);
                 Directory.CreateDirectory(Output);
                 if (args.Length==2 && args[0]=="--tray") return Tray(args[1]);
+                if (args.Length==1 && args[0]=="--mosaic")
+                {
+                    MosaicChecks();
+                    Console.WriteLine("MOSAIC TESTS "+passed);
+                    return 0;
+                }
                 if (args.Length==1 && args[0]=="--features")
                 {
                     Scrolling();Editing();
@@ -46,7 +52,9 @@ namespace LumiSnap
                 Screens();
                 Scrolling();
                 Editing();
+                MosaicChecks();
                 Recognize();
+                OrderCodes();
                 Console.WriteLine("PASS TOTAL "+passed);
                 return 0;
             }
@@ -201,6 +209,11 @@ namespace LumiSnap
                     bar.Expanded=true;
                     for(int i=0;i<10;i++) if (!monitor.Contains(bar.Option(i)) || !bar.Pick(Center(bar.Option(i))))
                         throw new Exception("palette overflow");
+                    bar.Active=Tool.Mosaic;
+                    for(int i=0;i<3;i++)
+                        if(!monitor.Contains(bar.Option(i)) || !bar.Pick(Center(bar.Option(i))) || bar.MosaicLevel!=i)
+                            throw new Exception("mosaic palette overflow");
+                    bar.Active=Tool.Move;
                     ++layouts;
                 }
                 Check(layouts==72,"72 toolbar layouts over edge cases and DPI");

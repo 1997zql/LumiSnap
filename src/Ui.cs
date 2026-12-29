@@ -287,21 +287,49 @@ namespace LumiSnap
     {
         private readonly TextBox editor;
         private readonly FlatButton copy;
-        public ResultDialog(Reading result, Point pt, float scale, Icon icon)
+        public ResultDialog(Reading result, Point pt, float scale, Icon icon, Bitmap sample=null)
             : base("轻截 · 文字识别",new Size(516,380),pt,scale,icon)
         {
             ShowInTaskbar=false;
             TopMost=true;
-            Caption("识别结果",R(22,13,146,34),true);
-            var lang=Caption("本机 OCR  ·  "+result.Language,R(165,14,329,32),false);
+            bool compare=!string.IsNullOrWhiteSpace(result.Original) && result.Text!=result.Original;
+            var title=Caption(compare?"增强结果":"识别结果",R(22,13,122,34),true);
+            var lang=Caption("本机 OCR  ·  "+result.Language,R(144,14,compare?226:350,32),false);
             lang.TextAlign=ContentAlignment.MiddleRight;
-            var frame=new Panel {Bounds=R(22,55,472,250),BackColor=Ui.Line};
+            int extra=sample==null?0:90;
+            if(sample!=null)
+            {
+                var preview=new Panel {Bounds=R(22,55,472,80),BackColor=Ui.Line,Padding=new Padding(1)};
+                preview.Controls.Add(new PictureBox {Image=sample,Dock=DockStyle.Fill,BackColor=Color.White,
+                    SizeMode=PictureBoxSizeMode.Zoom,AccessibleName="已遮挡的识别选区预览"});
+                Controls.Add(preview);
+            }
+            var frame=new Panel {Bounds=R(22,55+extra,472,250-extra),BackColor=Ui.Line};
             var inside=new Panel {Bounds=new Rectangle(1,1,frame.Width-2,frame.Height-2),BackColor=Color.White,Padding=new Padding(D(10))};
             editor=new TextBox {Text=result.Text,Multiline=true,AcceptsReturn=true,ScrollBars=ScrollBars.Vertical,
                 Dock=DockStyle.Fill, ForeColor=Ui.Ink,BorderStyle=BorderStyle.None,MaxLength=0};
             inside.Controls.Add(editor);
             frame.Controls.Add(inside);
             Controls.Add(frame);
+            if(compare)
+            {
+                // Keep edits in each view independent, including a deliberately cleared text box.
+                bool original=false;
+                string other=result.Original;
+                var toggle=new FlatButton(ButtonKind.Neutral,scale){Text="查看系统结果",Bounds=R(382,12,112,34)};
+                toggle.Click+=delegate
+                {
+                    string current=editor.Text;
+                    editor.Text=other;
+                    other=current;
+                    original=!original;
+                    title.Text=original?"系统结果":"增强结果";
+                    toggle.Text=original?"查看增强结果":"查看系统结果";
+                    editor.Focus();
+                    editor.Select(0,0);
+                };
+                Controls.Add(toggle);
+            }
             ActionButton("返回标注",ButtonKind.Neutral,R(246,320,116,40),Close);
             copy=ActionButton("复制文字",ButtonKind.Primary,R(372,320,122,40),Copy);
             editor.TextChanged+=delegate { copy.Enabled=!string.IsNullOrWhiteSpace(editor.Text); };

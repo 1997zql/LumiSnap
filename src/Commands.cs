@@ -61,11 +61,15 @@ namespace LumiSnap
             if (commit)
             {
                 typing.Content=box.Text.TrimEnd('\r','\n');
-                if(Scene.Replacing>=0 && !typing.Visible) Scene.Replace(Scene.Replacing,null);
+                if(Scene.Replacing>=0 && !typing.Visible)
+                {
+                    Scene.Replace(Scene.Replacing,null);
+                    Deselect();
+                }
                 else { Scene.Draft=typing; Scene.Commit(); }
             }
             Scene.Replacing=-1;
-            if(Scene.At(selected)==null) selected=-1;
+            if(Scene.At(selected)==null) Deselect();
             typing=null;
             box.TextChanged-=SizeEditor;
             var font=box.Font;
@@ -80,7 +84,7 @@ namespace LumiSnap
             if (editor!=null) FinishText(false);
             else if (drag!=Drag.Idle) CancelDrag();
             else if (Shelf.Expanded) { Shelf.Expanded=false; Invalidate(); }
-            else if (selected>=0) {selected=-1;Invalidate();}
+            else if (selected>=0) {Deselect();Invalidate();}
             else Close();
         }
         protected override bool ProcessCmdKey(ref Message msg, Keys keys)
@@ -96,7 +100,7 @@ namespace LumiSnap
             if(Document && ScrollKey(keys)) return true;
             if (keys==(Keys.Control|Keys.A) && !Document)
             {
-                selected=-1;
+                Deselect();
                 Scene.Area=MonitorAt(mouse);
                 Shelf.Active=Tool.Move;
                 hideTools=Shelf.Expanded=false;
@@ -111,7 +115,7 @@ namespace LumiSnap
                 case Keys.E: Run(Tool.Edit);break;
                 case Keys.L: Run(Tool.Scroll);break;
                 case Keys.Delete:
-                    if(selected>=0) {Scene.Replace(selected,null);selected=-1;Invalidate();}
+                    if(selected>=0) {Scene.Replace(selected,null);Deselect();Invalidate();}
                     break;
                 case Keys.F2:
                     var item=Scene.At(selected);
@@ -123,6 +127,7 @@ namespace LumiSnap
                 case Keys.T: Run(Tool.Type); break;
                 case Keys.N: Run(Tool.Number); break;
                 case Keys.M: Run(Tool.Mask); break;
+                case Keys.B: Run(Tool.Mosaic); break;
                 case Keys.F: Run(Tool.Pin); break;
                 case Keys.O: Run(Tool.Ocr); break;
                 case Keys.Tab: hideTools=!hideTools; Shelf.Expanded=false; Invalidate(); break;
@@ -140,12 +145,12 @@ namespace LumiSnap
             if (busy || !HasArea || drag!=Drag.Idle) return;
             FinishText(true);
             Shelf.Expanded=action==Tool.Style && !Shelf.Expanded;
-            if(action!=Tool.Style && action!=Tool.Edit) selected=-1;
+            if(action!=Tool.Style && action!=Tool.Edit) Deselect();
             switch(action)
             {
                 case Tool.Edit:
                 case Tool.Move: case Tool.Box: case Tool.Arrow: case Tool.Ink: case Tool.Type:
-                case Tool.Number: case Tool.Mask:
+                case Tool.Number: case Tool.Mask: case Tool.Mosaic:
                     Shelf.Active=action;
                     break;
                 case Tool.Undo: Scene.Undo(); break;
@@ -238,22 +243,23 @@ namespace LumiSnap
             Invalidate();
             try
             {
-                Bitmap image=Scene.PrepareForOcr(desktop);
-                Reading result=await Task.Run(async delegate
+                using (Bitmap image=Scene.PrepareForOcr(desktop))
                 {
-                    using (image) return await LocalOcr.ReadAsync(image).ConfigureAwait(false);
-                });
-                if (IsDisposed || Disposing) return;
-                Cursor=Cursors.Default;
-                if (string.IsNullOrWhiteSpace(result.Text))
-                {
-                    Ui.ErrorBox(this,"未识别到文字，请框选更清晰的文字区域后重试。");
-                    return;
-                }
-                var point=new Point(world.Left+display.Left+display.Width/2,world.Top+display.Top+display.Height/2);
-                using (var dialog=new ResultDialog(result,point,Ui.ScaleAt(point),appIcon))
-                {
-                    if (dialog.ShowDialog(this)==DialogResult.OK) Close();
+                    Reading result=await Task.Run(()=>LocalOcr.ReadAsync(image));
+                    if (IsDisposed || Disposing) return;
+                    Cursor=Cursors.Default;
+                    if (string.IsNullOrWhiteSpace(result.Text))
+                    {
+                        Ui.ErrorBox(this,"未识别到文字，请框选更清晰的文字区域后重试。");
+                        return;
+                    }
+                    var point=new Point(world.Left+display.Left+display.Width/2,world.Top+display.Top+display.Height/2);
+                    // Only display the already masked pixels used for OCR.
+                    Bitmap sample=image.Width<=1450 && image.Height<=140 ? image : null;
+                    using (var dialog=new ResultDialog(result,point,Ui.ScaleAt(point),appIcon,sample))
+                    {
+                        if (dialog.ShowDialog(this)==DialogResult.OK) Close();
+                    }
                 }
             }
             catch (Exception ex)

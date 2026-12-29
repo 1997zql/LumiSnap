@@ -17,6 +17,7 @@ namespace LumiSnap
     {
         public string Text;
         public string Language;
+        public string Original;
     }
 
     internal static class LocalOcr
@@ -26,10 +27,18 @@ namespace LumiSnap
         public static Bitmap Prepare(Bitmap screen, Rectangle area)
         {
             if (area.Width < 1 || area.Height < 1) throw new ArgumentException("请先框选文字。");
-            const int edge = 12;
-            double factor = area.Height <= 640 && area.Width <= 1800 ? 2.0 : 1.0;
-            factor = Math.Min(factor, 8100.0 / Math.Max(area.Width, area.Height));
-            factor = Math.Min(factor, Math.Sqrt(7000000.0 / area.Width / area.Height));
+            // Retain actual screen pixels for glyph matching. Large selections
+            // keep the existing memory cap before the worker takes ownership.
+            if (LatinReader.Supports(area.Width,area.Height))
+                return screen.Clone(area, PixelFormat.Format32bppRgb);
+            double factor = Math.Min(1,Math.Min(8100.0 / Math.Max(area.Width, area.Height),
+                Math.Sqrt(7000000.0 / area.Width / area.Height)));
+            return Scale(screen,area,factor,Edge);
+        }
+
+        private const int Edge = 12;
+        private static Bitmap Scale(Bitmap screen, Rectangle area, double factor, int edge)
+        {
             int w = Math.Max(1, (int)Math.Round(area.Width * factor));
             int h = Math.Max(1, (int)Math.Round(area.Height * factor));
             var image = new Bitmap(w + 2 * edge, h + 2 * edge, PixelFormat.Format32bppArgb);
@@ -73,6 +82,13 @@ namespace LumiSnap
             finally { bitmap.UnlockBits(data); }
         }
 
+        private static SoftwareBitmap WindowsPixels(Bitmap image,int scale)
+        {
+            if (!LatinReader.Supports(image.Width,image.Height)) return ConvertPixels(image);
+            using (var scaled=Scale(image,new Rectangle(Point.Empty,image.Size),scale,Edge))
+                return ConvertPixels(scaled);
+        }
+
         public static async Task<Reading> ReadAsync(Bitmap prepared)
         {
             OcrEngine engine = null;
@@ -93,8 +109,9 @@ namespace LumiSnap
                 }
             if (engine == null)
                 throw new InvalidOperationException("未找到本机 OCR 语言包。请在 Windows 语言选项中安装光学字符识别组件。");
-            var lines = new List<string>();
-            using (var pixels = ConvertPixels(prepared))
+            var lines = new List<LatinReader.Line>();
+            int factor = prepared.Height <= 640 && prepared.Width <= 1800 ? 2 : 1;
+            using (var pixels = WindowsPixels(prepared,factor))
             {
                 var job = engine.RecognizeAsync(pixels);
                 var done = new TaskCompletionSource<OcrResult>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -107,10 +124,15 @@ namespace LumiSnap
                 foreach (OcrLine line in result.Lines)
                 {
                     var text = new StringBuilder();
+                    var item = new LatinReader.Line();
+                    double top=double.MaxValue, bottom=0;
                     OcrWord previous = null;
                     foreach (var word in line.Words)
                     {
                         if (string.IsNullOrWhiteSpace(word.Text)) continue;
+                        var box=word.BoundingRect;
+                        top=Math.Min(top,box.Y);
+                        bottom=Math.Max(bottom,box.Y+box.Height);
                         if (previous != null)
                         {
                             var left = previous.BoundingRect;
@@ -123,12 +145,32 @@ namespace LumiSnap
                                 text.Append(' ');
                         }
                         text.Append(word.Text);
+                        if (word.Text.EndsWith("：") || word.Text.EndsWith(":"))
+                        {
+                            item.LabelEnd=(int)Math.Round((box.X+box.Width-Edge)/factor);
+                            item.Prefix=text.ToString();
+                        }
                         previous = word;
                     }
-                    if (text.Length > 0) lines.Add(text.ToString());
+                    if (text.Length > 0)
+                    {
+                        item.Text=text.ToString();
+                        item.Middle=(int)Math.Round(((top+bottom)*0.5-Edge)/factor);
+                        lines.Add(item);
+                    }
                 }
             }
-            return new Reading { Text = string.Join(Environment.NewLine, lines), Language = engine.RecognizerLanguage.DisplayName };
+            string original=string.Join(Environment.NewLine, lines.ConvertAll(l=>l.Text));
+            string enhanced=null;
+            try
+            {
+                if (lines.Count<=48 && LatinReader.Supports(prepared.Width,prepared.Height))
+                    enhanced=new LatinReader(prepared).Refine(lines);
+            }
+            catch (ArgumentException) { } // Missing or unusable font. Keep the system read.
+            catch (ExternalException) { }
+            return new Reading { Text = enhanced ?? original, Original = enhanced==null ? null : original,
+                Language = engine.RecognizerLanguage.DisplayName };
         }
     }
 }

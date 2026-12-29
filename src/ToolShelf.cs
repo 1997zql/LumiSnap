@@ -9,8 +9,8 @@ namespace LumiSnap
     internal sealed class ToolShelf : IDisposable
     {
         static readonly string[] tips = {
-            "调整选区  V", "编辑标注  E  ·  双击改字", "矩形框  R", "箭头  A", "画笔  P", "文字  T",
-            "连续编号  N", "实心遮挡  M", "颜色和粗细", "撤销  Ctrl + Z", "重做  Ctrl + Y",
+            "调整选区  V", "选择标注  E  ·  直接拖动可移动，按住 Shift 叠画", "矩形框  R", "箭头  A", "画笔  P", "文字  T",
+            "连续编号  N", "实心遮挡  M", "马赛克  B  ·  拖动框选", "颜色和粗细", "撤销  Ctrl + Z", "重做  Ctrl + Y",
             "滚动长截图  L", "识别文字  O", "贴到屏幕  F  ·  双击关闭",
             "另存为 PNG  Ctrl + S", "取消  Esc", "复制图片  Enter"
         };
@@ -19,15 +19,18 @@ namespace LumiSnap
             Color.FromArgb(39,137,255), Color.FromArgb(161,105,255),Color.White,Color.FromArgb(20,20,24)
         };
         readonly Rectangle[] cells=new Rectangle[(int)Tool.None], options=new Rectangle[10];
-        Rectangle bar, palette, display;
+        readonly Rectangle[] grains=new Rectangle[3];
+        static readonly string[] grainNames={"细","中","粗"};
+        Rectangle bar, palette, grainBar, display;
         float scale;
         Font label;
         public bool Expanded, Docked;
-        public int ColorIndex, Weight=1;
-        public Tool Active=Tool.Move;
+        public int ColorIndex, Weight=1, MosaicLevel=1;
+        public Tool Active=Tool.Move,Target=Tool.None;
+        bool PixelStyle {get{return (Target==Tool.None?Active:Target)==Tool.Mosaic;}}
         public Rectangle Bounds { get { return bar; } }
         public Rectangle Cell(Tool tool) { return cells[(int)tool]; }
-        public Rectangle Option(int i) { return options[i]; }
+        public Rectangle Option(int i) { return PixelStyle?grains[i]:options[i]; }
         int D(int v) { return (int)Math.Round(scale*v); }
         public int Stroke { get { return D(new[]{2,3,5}[Weight]); } }
         public int TextSize { get { return D(new[]{16,21,29}[Weight]); } }
@@ -71,9 +74,12 @@ namespace LumiSnap
             palette=new Rectangle(px,py,D(330),D(44));
             for (int i=0;i<10;i++)
                 options[i]=new Rectangle(px+D(9+i*30+(i>=7?12:0)),py+D(5),D(30),D(34));
+            int gx=Geometry.Clamp(Cell(Tool.Style).Left-D(82),monitor.Left+D(4),monitor.Right-D(212));
+            grainBar=new Rectangle(gx,py,D(208),D(44));
+            for(int i=0;i<3;i++)grains[i]=new Rectangle(gx+D(6+66*i),py+D(5),D(64),D(34));
         }
 
-        public bool Contains(Point p) { return bar.Contains(p) || (Expanded && palette.Contains(p)); }
+        public bool Contains(Point p) { return bar.Contains(p) || (Expanded && (PixelStyle?grainBar:palette).Contains(p)); }
         public Tool Hit(Point p)
         {
             for (int i=0;i<cells.Length;i++) if (cells[i].Contains(p)) return (Tool)i;
@@ -81,6 +87,12 @@ namespace LumiSnap
         }
         public bool Pick(Point p)
         {
+            if(Expanded && PixelStyle)
+            {
+                if(!grainBar.Contains(p))return false;
+                for(int i=0;i<grains.Length;i++)if(grains[i].Contains(p))MosaicLevel=i;
+                return true;
+            }
             if (!Expanded || !palette.Contains(p)) return false;
             for (int i=0;i<options.Length;i++)
                 if (options[i].Contains(p))
@@ -120,6 +132,8 @@ namespace LumiSnap
                 if (tool==Tool.Ocr) Ui.Text(g,r,"OCR",label,fg);
                 else
                 {
+                    if(tool==Tool.Style && PixelStyle)
+                        Ui.Text(g,new Rectangle(r.X+D(2),r.Y,D(27),r.Height),grainNames[MosaicLevel],label,fg);
                     if (tool==Tool.Copy)
                     {
                         Ui.Text(g,new Rectangle(r.Left+D(29),r.Top,r.Width-D(34),r.Height),"复制",label,fg);
@@ -128,7 +142,24 @@ namespace LumiSnap
                     Icon(g,tool,r,fg);
                 }
             }
-            if (Expanded)
+            if(Expanded && PixelStyle)
+            {
+                Ui.Fill(g,grainBar,D(9),Ui.Dark);
+                for(int i=0;i<grains.Length;i++)
+                {
+                    var r=grains[i];
+                    if(i==MosaicLevel || r.Contains(mouse))
+                        Ui.Fill(g,r,D(5),i==MosaicLevel?Color.FromArgb(40,79,79):Color.FromArgb(59,72,83));
+                    Color fg=i==MosaicLevel?Ui.Accent:Color.White;
+                    var state=g.Save();
+                    g.TranslateTransform(r.X+D(18),r.Y+r.Height/2f);
+                    g.ScaleTransform(scale,scale);
+                    Grid(g,fg,i);
+                    g.Restore(state);
+                    Ui.Text(g,new Rectangle(r.Left+D(30),r.Top,D(26),r.Height),grainNames[i],label,fg);
+                }
+            }
+            else if (Expanded)
             {
                 Ui.Fill(g,palette,D(9),Ui.Dark);
                 for (int i=0;i<options.Length;i++)
@@ -158,6 +189,7 @@ namespace LumiSnap
             {
                 Rectangle r=Cell(hover);
                 string text=tips[(int)hover];
+                if(hover==Tool.Style && PixelStyle)text="马赛克颗粒大小";
                 if(Docked && hover==Tool.Scroll) text="请在屏幕框选后开始滚动截图";
                 if(Docked && hover==Tool.Move) text="拖动浏览  V";
                 int w=TextRenderer.MeasureText(text,label).Width+D(12);
@@ -167,6 +199,16 @@ namespace LumiSnap
                 Ui.Fill(g,tip,D(5),Ui.Dark);
                 Ui.Text(g,tip,text,label,Color.White);
             }
+        }
+
+        static void Grid(Graphics g,Color color,int level)
+        {
+            int count=4-level;
+            float step=18f/count;
+            using(var light=new SolidBrush(color))
+            using(var shade=new SolidBrush(Color.FromArgb(96,color)))
+                for(int y=0;y<count;y++)for(int x=0;x<count;x++)
+                    g.FillRectangle((x+y)%2==0?light:shade,-9+step*x,-9+step*y,step-0.6f,step-0.6f);
         }
 
         private void Icon(Graphics g,Tool tool,Rectangle r,Color color)
@@ -218,6 +260,9 @@ namespace LumiSnap
                         g.DrawLine(p,-8,7,6,7);
                         using(var block=new SolidBrush(color)) g.FillRectangle(block,-9,-3,18,6);
                         break;
+                    case Tool.Mosaic:
+                        Grid(g,color,1);
+                        break;
                     case Tool.Pin:
                         g.RotateTransform(38);
                         g.DrawLine(p,-5,-8,5,-8);
@@ -226,8 +271,11 @@ namespace LumiSnap
                         g.DrawLine(p,0,2,0,10);
                         break;
                     case Tool.Style:
-                        using (var b=new SolidBrush(ColorValue)) g.FillEllipse(b,-14,-8,16,16);
-                        p.Width=1; g.DrawEllipse(p,-14,-8,16,16);
+                        if(!PixelStyle)
+                        {
+                            using (var b=new SolidBrush(ColorValue)) g.FillEllipse(b,-14,-8,16,16);
+                            p.Width=1; g.DrawEllipse(p,-14,-8,16,16);
+                        }
                         p.Width=1.7f;
                         g.DrawLines(p,new[]{new Point(7,-1),new Point(10,2),new Point(13,-1)}); break;
                     case Tool.Redo:

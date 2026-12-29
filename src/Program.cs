@@ -8,8 +8,8 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("轻截")]
 [assembly: AssemblyDescription("轻截 · 截屏、标注与本机文字识别")]
 [assembly: AssemblyProduct("LumiSnap")]
-[assembly: AssemblyVersion("1.3.0.0")]
-[assembly: AssemblyFileVersion("1.3.0.0")]
+[assembly: AssemblyVersion("1.4.0.0")]
+[assembly: AssemblyFileVersion("1.4.0.0")]
 
 namespace LumiSnap
 {

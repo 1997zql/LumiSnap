@@ -9,9 +9,13 @@ namespace LumiSnap
 {
     internal sealed partial class Mark
     {
+        // Committed marks do not mutate. Reuse the measured bounds during
+        // pointer movement, but always measure a new edit independently.
+        private Rectangle hitBounds;
         public Mark Shifted(int dx,int dy)
         {
             Mark result=(Mark)MemberwiseClone();
+            result.hitBounds=Rectangle.Empty;
             result.Start.Offset(dx,dy);
             result.End.Offset(dx,dy);
             result.Points=new List<Point>(Points.Count);
@@ -51,8 +55,10 @@ namespace LumiSnap
         }
         public bool Hit(Point p,int tolerance)
         {
+            if(Kind==Tool.Mask || Kind==Tool.Mosaic)return Frame().Contains(p);
             tolerance+=Stroke/2;
-            var frame=Frame();
+            if(hitBounds.IsEmpty)hitBounds=Frame();
+            var frame=hitBounds;
             if(!Rectangle.Inflate(frame,tolerance,tolerance).Contains(p)) return false;
             if(Kind==Tool.Box) return !Rectangle.Inflate(frame,-tolerance,-tolerance).Contains(p);
             if(Kind==Tool.Arrow) return NearLine(p,Start,End,tolerance);
@@ -74,10 +80,20 @@ namespace LumiSnap
         int cursor;
         public int Replacing=-1;
         public Mark At(int index) { return index<0 || index>=count ? null : marks[index]; }
-        public int Hit(Point p,int tolerance)
+        public int Hit(Point p,int tolerance,bool includeBoxInterior=true)
         {
-            for(int i=count-1;i>=0;i--) if(marks[i].Hit(p,tolerance)) return i;
-            // The inside of an empty rectangle is also selectable.
+            int mosaic=-1;
+            for(int i=count-1;i>=0;i--)
+            {
+                if(!marks[i].Hit(p,tolerance))continue;
+                if(marks[i].Kind!=Tool.Mosaic)return i;
+                if(mosaic<0)mosaic=i;
+            }
+            if(mosaic>=0)return mosaic;
+            return includeBoxInterior?BoxAt(p):-1;
+        }
+        public int BoxAt(Point p)
+        {
             for(int i=count-1;i>=0;i--) if(marks[i].Kind==Tool.Box && marks[i].Frame().Contains(p)) return i;
             return -1;
         }

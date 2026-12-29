@@ -93,14 +93,13 @@ namespace LumiSnap
             source.Offset(-origin.X,-origin.Y);
             g.DrawImage(desktop,destination,source,GraphicsUnit.Pixel);
             g.TranslateTransform(origin.X,origin.Y);
-            Scene.DrawMarks(g);
+            Scene.DrawMarks(g,desktop);
             PaintSelection(g);
             g.Restore(state);
             string title=desktop.Width+" × "+desktop.Height+"      ";
             if(drag==Drag.Pan) title+="拖动浏览";
             else if(selected>=0) title+="拖动移动    ·    双击文字修改    ·    Delete 删除";
-            else if(Shelf.Active==Tool.Edit) title+="点击标注编辑    ·    滚轮浏览    ·    Enter 复制";
-            else title+="滚轮浏览    ·    E 编辑标注    ·    Enter 复制";
+            else title+="点击标注编辑    ·    滚轮浏览    ·    Enter 复制";
             Ui.Text(g,new Rectangle(0,0,Width,D(44)),title,note,Color.White);
             if(busy) Banner(g,"正在识别文字…");
             else if(ShowTools) Shelf.Paint(g,Scene,mouse);

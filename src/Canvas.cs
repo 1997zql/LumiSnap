@@ -46,7 +46,7 @@ namespace LumiSnap
         }
     }
 
-    internal enum Tool { Move, Edit, Box, Arrow, Ink, Type, Number, Mask, Style, Undo, Redo, Scroll, Ocr, Pin, Save, Cancel, Copy, None }
+    internal enum Tool { Move, Edit, Box, Arrow, Ink, Type, Number, Mask, Mosaic, Style, Undo, Redo, Scroll, Ocr, Pin, Save, Cancel, Copy, None }
 
     [Flags]
     internal enum Edge { None = 0, Left = 1, Top = 2, Right = 4, Bottom = 8 }
@@ -85,11 +85,13 @@ namespace LumiSnap
         public Point Start, End;
         public Color Color;
         public int Stroke, FontSize, TextWidth, Serial;
+        public int MosaicLevel=1;
         public string Content;
         public List<Point> Points = new List<Point>();
 
         public void Extend(Point p)
         {
+            hitBounds=Rectangle.Empty;
             End = p;
             if (Kind == Tool.Ink && (Points.Count == 0 || p != Points[Points.Count - 1])) Points.Add(p);
         }
@@ -101,7 +103,7 @@ namespace LumiSnap
                 if (Kind == Tool.Type) return !string.IsNullOrWhiteSpace(Content);
                 if (Kind == Tool.Number) return Serial>0;
                 if (Kind == Tool.Ink) return Points.Count > 0;
-                if (Kind == Tool.Box) return Start.X != End.X && Start.Y != End.Y;
+                if (Kind == Tool.Box || Kind == Tool.Mosaic) return Start.X != End.X && Start.Y != End.Y;
                 return Start != End;
             }
         }
@@ -217,17 +219,41 @@ namespace LumiSnap
             Draft = null;
         }
 
-        public void DrawMarks(Graphics g)
+        private Mark PreviewAt(int i)
+        {
+            return i==Replacing || i==count ? Draft : marks[i];
+        }
+
+        public void DrawMarks(Graphics g,Bitmap source)
         {
             var state = g.Save();
             g.SetClip(Area, CombineMode.Intersect);
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            for (int i = 0; i < count; ++i)
+            int n=count+(Draft!=null && Replacing<0?1:0);
+            // Mosaic filters the screenshot underneath the vector annotations.
+            // Both preview and output sample the same masked source coordinates.
+            List<Rectangle> covers=null;
+            for(int i=0;i<n;i++)
             {
-                if(i!=Replacing) marks[i].Draw(g);
-                else if(Draft!=null) Draft.Draw(g);
+                var m=PreviewAt(i);
+                if(m==null || m.Kind!=Tool.Mosaic || !m.Visible)continue;
+                if(covers==null)
+                {
+                    covers=new List<Rectangle>();
+                    for(int j=0;j<n;j++)
+                    {
+                        var mask=PreviewAt(j);
+                        if(mask!=null && mask.Kind==Tool.Mask && mask.Visible) covers.Add(mask.Frame());
+                    }
+                    g.SmoothingMode=SmoothingMode.None;
+                }
+                MosaicFilter.Draw(g,source,Rectangle.Intersect(Area,m.Frame()),m.MosaicLevel,covers);
             }
-            if (Draft != null && Replacing<0) Draft.Draw(g);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            for(int i=0;i<n;i++)
+            {
+                var m=PreviewAt(i);
+                if(m!=null && m.Kind!=Tool.Mosaic)m.Draw(g);
+            }
             g.Restore(state);
         }
 
@@ -239,7 +265,7 @@ namespace LumiSnap
             for(int i=0;i<count;i++)
             {
                 var mark=marks[i];
-                if(mark.Kind!=Tool.Mask) continue;
+                if(mark.Kind!=Tool.Mask && mark.Kind!=Tool.Mosaic) continue;
                 Rectangle cover=Rectangle.Intersect(Area,Geometry.Between(mark.Start,mark.End));
                 if(cover.Width==0 || cover.Height==0) continue;
                 if(covers==null) covers=new List<Rectangle>();
@@ -264,7 +290,7 @@ namespace LumiSnap
                 {
                     g.DrawImage(desktop, new Rectangle(Point.Empty, Area.Size), Area, GraphicsUnit.Pixel);
                     g.TranslateTransform(-Area.Left, -Area.Top);
-                    DrawMarks(g);
+                    DrawMarks(g,desktop);
                 }
                 return result;
             }

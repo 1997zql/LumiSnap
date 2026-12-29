@@ -61,7 +61,7 @@ namespace LumiSnap
                 world=Screen.FromPoint(focus).Bounds;
                 Bounds=world;
                 Shelf.Expanded=hideTools=false;
-                selected=-1;
+                Deselect();
                 OpenDocument(marks);
             }
             Show();Activate();Focus();
